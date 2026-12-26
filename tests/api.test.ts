@@ -158,6 +158,63 @@ describe("POST /api/explain", () => {
   });
 });
 
+describe("Gemini adapter", () => {
+  function geminiReplies(output: unknown, finishReason = "STOP") {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        candidates: [
+          { finishReason, content: { parts: [{ text: "thinking", thought: true }, { text: JSON.stringify(output) }] } },
+        ],
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("AI_PROVIDER", "gemini");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-key");
+  });
+
+  it("extracts a report, keeping the key out of the URL", async () => {
+    geminiReplies(extraction);
+    expect(await (await upload(PNG)).json()).toEqual(extraction);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(url)).toMatch(/models\/gemini-3\.8-flash:generateContent$/);
+    expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("gemini-key");
+    expect(sentBody().store).toBe(false);
+    expect(sentBody().contents[0].parts[0].inlineData).toEqual({
+      mimeType: "image/png",
+      data: Buffer.from(PNG).toString("base64"),
+    });
+    expect(JSON.stringify(sentBody().generationConfig)).not.toMatch(/\$schema|maxLength|minLength/);
+  });
+
+  it("explains confirmed values", async () => {
+    geminiReplies(explanation);
+    const response = await askExplain({ confirmed: true, demo: false, tests: [row] });
+    expect(await response.json()).toEqual(explanation);
+  });
+
+  it("does not use a blocked or cut-off answer", async () => {
+    geminiReplies(extraction, "MAX_TOKENS");
+    await expectError(await upload(PNG), 502, "AI_FAILED");
+    fetchMock.mockImplementation(async () => Response.json({ promptFeedback: { blockReason: "OTHER" } }));
+    await expectError(await upload(PNG), 502, "AI_FAILED");
+  });
+
+  it("maps errors to codes", async () => {
+    const fail = (status: number, body: unknown) =>
+      fetchMock.mockImplementation(async () => Response.json(body, { status }));
+    fail(400, { error: { details: [{ reason: "API_KEY_INVALID" }, { locale: "en-US" }] } });
+    await expectError(await upload(PNG), 503, "NOT_CONFIGURED");
+    fail(400, { error: { message: "other" } });
+    await expectError(await upload(PNG), 502, "AI_FAILED");
+    fail(429, {});
+    await expectError(await upload(PNG), 503, "BUSY");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    await expectError(await upload(PNG), 503, "NOT_CONFIGURED");
+  });
+});
+
 describe("demo mode", () => {
   it("runs the whole flow without a key or a network call", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "");

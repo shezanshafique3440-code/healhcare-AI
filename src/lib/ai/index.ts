@@ -2,6 +2,7 @@ import "server-only";
 import { AppError } from "@/lib/app-error";
 import { AnthropicProvider } from "./anthropic";
 import { DemoProvider } from "./demo";
+import { GeminiProvider } from "./gemini";
 import type { AiProvider } from "./types";
 
 /**
@@ -17,6 +18,11 @@ export function getProvider(demo: boolean): AiProvider {
       const apiKey = process.env.ANTHROPIC_API_KEY;
       if (!apiKey) throw new AppError("NOT_CONFIGURED");
       return new AnthropicProvider(apiKey, process.env.ANTHROPIC_MODEL);
+    }
+    case "gemini": {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) throw new AppError("NOT_CONFIGURED");
+      return new GeminiProvider(apiKey, process.env.GEMINI_MODEL);
     }
     default:
       throw new AppError("NOT_CONFIGURED");
