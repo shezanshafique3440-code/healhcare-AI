@@ -6,7 +6,11 @@ import { EXPLANATION_PROMPT, EXTRACTION_PROMPT } from "./prompts";
 import type { AiProvider, ReportFile, RowToExplain } from "./types";
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
-const TIMEOUT_MS = 100_000;
+/** Lighter model for when the main one is overloaded, over its quota or too slow. */
+const FALLBACK_MODEL = "gemini-flash-lite-latest";
+// Together these must stay below maxDuration in the API routes.
+const FIRST_TIMEOUT_MS = 60_000;
+const FALLBACK_TIMEOUT_MS = 100_000;
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } };
 
@@ -54,22 +58,39 @@ export class GeminiProvider implements AiProvider {
     schema: z.ZodType,
     signal: AbortSignal,
   ): Promise<unknown> {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
+    const body = JSON.stringify({
+      store: false, // turns off the project's own request logging
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseJsonSchema: toGeminiSchema(schema),
+      },
+    });
+    try {
+      return await this.send(this.model, body, signal, FIRST_TIMEOUT_MS);
+    } catch (error) {
+      const busy = error instanceof AppError && error.code === "BUSY";
+      if (!busy || signal.aborted) throw error;
+      return this.send(FALLBACK_MODEL, body, signal, FALLBACK_TIMEOUT_MS);
+    }
+  }
+
+  private async send(
+    model: string,
+    requestBody: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const timeout = AbortSignal.timeout(timeoutMs);
     try {
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
-        body: JSON.stringify({
-          store: false, // turns off the project's own request logging
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseJsonSchema: toGeminiSchema(schema),
-          },
-        }),
+        body: requestBody,
         cache: "no-store",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        signal: AbortSignal.any([signal, timeout]),
       });
       const body: unknown = await response.json();
       if (!response.ok) throw toAppError(response.status, body);
@@ -82,7 +103,8 @@ export class GeminiProvider implements AiProvider {
         .join("");
       return JSON.parse(text);
     } catch (error) {
-      throw error instanceof AppError ? error : new AppError("AI_FAILED");
+      if (error instanceof AppError) throw error;
+      throw new AppError(timeout.aborted ? "BUSY" : "AI_FAILED");
     }
   }
 }
@@ -104,7 +126,7 @@ function toGeminiSchema(schema: z.ZodType): unknown {
 }
 
 function toAppError(status: number, body: unknown): AppError {
-  if (status === 429 || status === 503) return new AppError("BUSY");
+  if ([429, 500, 503, 504].includes(status)) return new AppError("BUSY");
   if (status === 413) return new AppError("TOO_LARGE");
   // Gemini reports a wrong key as 400, so the reason has to be checked too.
   const reasons = errorSchema.safeParse(body).data?.error.details.map((detail) => detail.reason);

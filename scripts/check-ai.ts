@@ -20,6 +20,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
   const started = Date.now();
   const seconds = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
+  print(`  ${String(args[0]).split("/").pop()}`);
   try {
     const response = await realFetch(...args);
     print(`  HTTP ${response.status} (${seconds()})`);

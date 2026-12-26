@@ -201,6 +201,28 @@ describe("Gemini adapter", () => {
     await expectError(await upload(PNG), 502, "AI_FAILED");
   });
 
+  it("tries the lighter model once when the main one is busy", async () => {
+    geminiReplies(extraction);
+    fetchMock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
+    expect(await (await upload(PNG)).json()).toEqual(extraction);
+    expect(fetchMock.mock.calls.map(([url]) => String(url).split("/").pop())).toEqual([
+      "gemini-3.8-flash:generateContent",
+      "gemini-flash-lite-latest:generateContent",
+    ]);
+  });
+
+  it("tries the lighter model when the main one is too slow", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
+    geminiReplies(extraction);
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      init?.signal?.throwIfAborted();
+      throw new Error("the signal should have been aborted");
+    });
+    expect(await (await upload(PNG)).json()).toEqual(extraction);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    timeout.mockRestore();
+  });
+
   it("maps errors to codes", async () => {
     const fail = (status: number, body: unknown) =>
       fetchMock.mockImplementation(async () => Response.json(body, { status }));

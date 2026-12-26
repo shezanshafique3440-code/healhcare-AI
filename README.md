@@ -48,6 +48,8 @@ Besides the requested fields, extraction returns `markedCritical` (per row), `ha
 | `gemini` | [Google AI Studio](https://aistudio.google.com/apikey) | Free tier, with rate limits | Testing with invented or fully anonymous reports |
 | `anthropic` (default if unset) | [Claude Console](https://platform.claude.com) | Paid | Real reports, after the checks below |
 
+If Gemini is overloaded, over its limit or takes more than 60 seconds, the app tries `gemini-flash-lite-latest` once. It is lighter and may misread more, so check the values carefully.
+
 **Do not use the free Gemini tier for real patients.** Google's [terms](https://ai.google.dev/gemini-api/terms) for unpaid use have said that people may read what you send and that you must not send sensitive or personal information. They have also barred using the service in clinical practice or to give medical advice, and required users to be 18 or older. Read the current terms before any public launch, on a paid plan too.
 
 ## Privacy
