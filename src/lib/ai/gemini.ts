@@ -87,12 +87,16 @@ export class GeminiProvider implements AiProvider {
   }
 }
 
-/** Gemini supports a subset of JSON Schema. The routes still check everything with Zod. */
+/**
+ * Sends only the shape. Gemini supports a subset of JSON Schema and can reject a
+ * schema whose limits make it too complex. The routes check every limit with Zod.
+ */
 function toGeminiSchema(schema: z.ZodType): unknown {
   const result = z.toJSONSchema(schema, {
     override: ({ jsonSchema }) => {
-      delete jsonSchema.minLength;
-      delete jsonSchema.maxLength;
+      for (const limit of ["minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum"] as const) {
+        delete jsonSchema[limit];
+      }
     },
   });
   delete result.$schema;

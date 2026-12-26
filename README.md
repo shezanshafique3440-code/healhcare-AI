@@ -19,6 +19,7 @@ Without a key, the demo button still works, using invented numbers. A real uploa
 | Command | Does |
 | --- | --- |
 | `npm test` | Unit and API tests (no key or network needed) |
+| `npm run check-ai` | Sends the invented report in `samples/` to the real AI service and prints any error in full (uses `.env.local`) |
 | `npm run build` | Production build |
 | `npm run lint`, `npm run typecheck` | Static checks |
 

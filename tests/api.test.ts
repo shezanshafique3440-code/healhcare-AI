@@ -185,7 +185,7 @@ describe("Gemini adapter", () => {
       mimeType: "image/png",
       data: Buffer.from(PNG).toString("base64"),
     });
-    expect(JSON.stringify(sentBody().generationConfig)).not.toMatch(/\$schema|maxLength|minLength/);
+    expect(JSON.stringify(sentBody().generationConfig)).not.toMatch(/\$schema|"(min|max)/);
   });
 
   it("explains confirmed values", async () => {
